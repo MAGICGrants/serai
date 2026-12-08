@@ -207,6 +207,14 @@ pub struct Return<S: ScannerFeed> {
 }
 
 impl<S: ScannerFeed> Return<S> {
+  /// Create a new return.
+  ///
+  /// This is only intended for testing schedulers.
+  #[cfg(feature = "test-utils")]
+  pub fn new(address: AddressFor<S>, output: OutputFor<S>) -> Self {
+    Self { address, output }
+  }
+
   pub(crate) fn write(&self, writer: &mut impl io::Write) -> io::Result<()> {
     self.address.serialize(writer)?;
     self.output.write(writer)

@@ -461,8 +461,9 @@ impl TransactionPlanner<TestFeed, ()> for TestPlanner {
     todo!()
   }
 
-  fn forwarding_address(_key: Key) -> TestAddress {
-    todo!()
+  fn forwarding_address(key: Key) -> TestAddress {
+    let bytes = key.to_bytes();
+    TestAddress(u32::from_le_bytes(bytes.as_ref()[.. 4].try_into().unwrap()))
   }
 
   fn calculate_fee(
