@@ -2,7 +2,10 @@
 #![doc = include_str!("../README.md")]
 #![deny(missing_docs)]
 
-use core::fmt;
+use core::{
+  fmt,
+  sync::atomic::{AtomicU64, Ordering},
+};
 use std::{collections::HashMap, io};
 
 use rand_core::{CryptoRng, RngCore};
@@ -23,7 +26,7 @@ use serai_primitives::{
   network_id::ExternalNetworkId,
 };
 
-use primitives::{Payment, ReceivedOutput};
+use primitives::{OutputType, Payment, ReceivedOutput};
 use scanner::{AddressFor, BlockFor, KeyFor, OutputFor, ScannerFeed};
 use scheduler_primitives::SignableTransaction;
 use utxo_scheduler_primitives::{PlannedTransaction, TransactionPlanner};
@@ -79,9 +82,47 @@ pub fn get_addresses_and_amounts(
   (addresses, amounts)
 }
 
+/// Returns a new test output id.
+///
+/// Used for transaction-chaining scheduler tests only.
+pub fn new_test_output_id() -> [u8; 8] {
+  static NEXT_OUTPUT_ID: AtomicU64 = AtomicU64::new(0);
+  NEXT_OUTPUT_ID.fetch_add(1, Ordering::Relaxed).to_le_bytes()
+}
+
+/// Returns a TestOutput given the key and amount.
+///
+/// Used for standard scheduler tests only.
+pub fn standard_test_output(key: Key, amount: u64) -> TestOutput {
+  TestOutput {
+    // This is hardcoded to external since it doesn't matter for the standard scheduler tests.
+    kind: OutputType::External,
+    // Id doesn't matter either.
+    id: [0u8; 8],
+    key,
+    amount,
+  }
+}
+
+/// Returns a TestOutput given the kind, key and amount.
+///
+/// Used for transaction-chaining scheduler tests only.
+pub fn chaining_test_output(kind: OutputType, key: Key, amount: u64) -> TestOutput {
+  TestOutput { kind, id: new_test_output_id(), key, amount }
+}
+
+/// Returns a Vec<TestOutput> given the kind, key and amounts.
+///
+/// Used for transaction-chaining scheduler tests only.
+pub fn chaining_test_outputs(kind: OutputType, key: Key, amounts: &[u64]) -> Vec<TestOutput> {
+  amounts.iter().map(|amount| chaining_test_output(kind, key, *amount)).collect()
+}
+
 /// Returns a Vec<TestOutput> given the key and amounts.
-pub fn test_outputs(key: Key, amounts: &[u64]) -> Vec<TestOutput> {
-  amounts.iter().map(|amount| TestOutput { key, amount: *amount }).collect()
+///
+/// Used for standard scheduler tests only.
+pub fn standard_test_outputs(key: Key, amounts: &[u64]) -> Vec<TestOutput> {
+  amounts.iter().map(|amount| standard_test_output(key, *amount)).collect()
 }
 
 /// An address identified by a number.
@@ -127,9 +168,15 @@ impl primitives::BlockHeader for TestHeader {
   }
 }
 
-/// A test output carrying the key it belongs to and its amount.
+/// A test output.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct TestOutput {
+  /// The kind of this output.
+  pub kind: OutputType,
+
+  /// The ID of this output.
+  pub id: [u8; 8],
+
   /// The key this output belongs to.
   pub key: Key,
 
@@ -138,16 +185,16 @@ pub struct TestOutput {
 }
 
 impl ReceivedOutput<Key, TestAddress> for TestOutput {
-  type Id = [u8; 32];
+  type Id = [u8; 8];
 
   type TransactionId = [u8; 32];
 
   fn kind(&self) -> primitives::OutputType {
-    todo!()
+    self.kind
   }
 
   fn id(&self) -> Self::Id {
-    todo!()
+    self.id
   }
 
   fn transaction_id(&self) -> Self::TransactionId {
@@ -171,16 +218,22 @@ impl ReceivedOutput<Key, TestAddress> for TestOutput {
   }
 
   fn write<W: io::Write>(&self, writer: &mut W) -> io::Result<()> {
+    self.kind.write(writer)?;
     writer.write_all(self.key.to_bytes().as_ref())?;
+    writer.write_all(&self.id)?;
     writer.write_all(&self.amount.to_le_bytes())
   }
 
   fn read<R: io::Read>(reader: &mut R) -> io::Result<Self> {
+    let kind = OutputType::read(reader)?;
     let key = Ed25519::read_G(&mut *reader)?;
-    let mut amount_buffer = [0u8; 8];
-    reader.read_exact(&mut amount_buffer)?;
+    let mut id = [0u8; 8];
+    reader.read_exact(&mut id)?;
+    let mut amount = [0u8; 8];
+    reader.read_exact(&mut amount)?;
+    let amount = u64::from_le_bytes(amount);
 
-    Ok(Self { key, amount: u64::from_le_bytes(amount_buffer) })
+    Ok(Self { kind, key, id, amount })
   }
 }
 
@@ -189,7 +242,7 @@ impl ReceivedOutput<Key, TestAddress> for TestOutput {
 pub struct TestEventuality;
 
 impl primitives::Eventuality for TestEventuality {
-  type OutputId = [u8; 32];
+  type OutputId = [u8; 8];
 
   fn id(&self) -> [u8; 32] {
     todo!()

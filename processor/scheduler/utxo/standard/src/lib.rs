@@ -599,7 +599,12 @@ mod fulfill {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[1000]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[1000]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
     let eventualities = scheduler
@@ -633,7 +638,12 @@ mod fulfill {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[1000]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[1000]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
     let eventualities = scheduler
@@ -646,7 +656,7 @@ mod fulfill {
     assert_eq!(key_eventualities.len(), 0);
 
     let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
-    assert_eq!(outputs, test_outputs(key, &[1000]));
+    assert_eq!(outputs, standard_test_outputs(key, &[1000]));
 
     let queued_payments = Db::<TestFeed>::queued_payments(&txn, key, ExternalCoin::Monero).unwrap();
     let (queued_addresses, queued_amounts) = get_addresses_and_amounts(&queued_payments);
@@ -694,7 +704,12 @@ mod fulfill {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[250]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[250]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
     let eventualities = scheduler
@@ -733,7 +748,12 @@ mod fulfill {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[105]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[105]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
     let eventualities = scheduler
@@ -773,13 +793,13 @@ mod fulfill {
       &mut txn,
       retiring_key,
       ExternalCoin::Monero,
-      &test_outputs(retiring_key, &[1000]),
+      &standard_test_outputs(retiring_key, &[1000]),
     );
     Db::<TestFeed>::set_outputs(
       &mut txn,
       new_key,
       ExternalCoin::Monero,
-      &test_outputs(new_key, &[1000]),
+      &standard_test_outputs(new_key, &[1000]),
     );
 
     let scheduler = Scheduler::new(TestPlanner);
@@ -801,7 +821,7 @@ mod fulfill {
       Db::<TestFeed>::outputs(&txn, retiring_key, ExternalCoin::Monero).unwrap();
     assert_eq!(retiring_key_outputs, []);
     let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
-    assert_eq!(new_key_outputs, test_outputs(new_key, &[1000]));
+    assert_eq!(new_key_outputs, standard_test_outputs(new_key, &[1000]));
 
     let retiring_key_queued_payments =
       Db::<TestFeed>::queued_payments(&txn, retiring_key, ExternalCoin::Monero).unwrap();
@@ -832,13 +852,13 @@ mod fulfill {
         &mut txn,
         retiring_key,
         ExternalCoin::Monero,
-        &test_outputs(retiring_key, &[1000]),
+        &standard_test_outputs(retiring_key, &[1000]),
       );
       Db::<TestFeed>::set_outputs(
         &mut txn,
         new_key,
         ExternalCoin::Monero,
-        &test_outputs(new_key, &[1000]),
+        &standard_test_outputs(new_key, &[1000]),
       );
 
       let scheduler = Scheduler::new(TestPlanner);
@@ -860,7 +880,7 @@ mod fulfill {
 
       let retiring_key_outputs =
         Db::<TestFeed>::outputs(&txn, retiring_key, ExternalCoin::Monero).unwrap();
-      assert_eq!(retiring_key_outputs, test_outputs(retiring_key, &[1000]), "{stage:?}");
+      assert_eq!(retiring_key_outputs, standard_test_outputs(retiring_key, &[1000]), "{stage:?}");
       let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
       assert!(new_key_outputs.is_empty(), "{stage:?}");
 
@@ -888,7 +908,12 @@ mod fulfill {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[2000]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[2000]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
     let eventualities = scheduler
@@ -1124,7 +1149,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(key, LifetimeStage::Active)],
-        SchedulerUpdate::new(test_outputs(key, &[1000]), vec![], vec![]),
+        SchedulerUpdate::new(standard_test_outputs(key, &[1000]), vec![], vec![]),
       )
       .await
       .unwrap();
@@ -1164,7 +1189,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(key, LifetimeStage::Active)],
-        SchedulerUpdate::new(test_outputs(key, &[1000]), vec![], vec![]),
+        SchedulerUpdate::new(standard_test_outputs(key, &[1000]), vec![], vec![]),
       )
       .await
       .unwrap();
@@ -1175,7 +1200,7 @@ mod update {
     assert_eq!(key_eventualities.len(), 0);
 
     let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
-    assert_eq!(outputs, test_outputs(key, &[1000]));
+    assert_eq!(outputs, standard_test_outputs(key, &[1000]));
 
     let queued_payments = Db::<TestFeed>::queued_payments(&txn, key, ExternalCoin::Monero).unwrap();
     assert!(queued_payments.is_empty());
@@ -1191,7 +1216,12 @@ mod update {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[2000]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[2000]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
 
@@ -1216,7 +1246,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(key, LifetimeStage::Active)],
-        SchedulerUpdate::new(test_outputs(key, &[1000, 587, 388]), vec![], vec![]),
+        SchedulerUpdate::new(standard_test_outputs(key, &[1000, 587, 388]), vec![], vec![]),
       )
       .await
       .unwrap();
@@ -1226,7 +1256,7 @@ mod update {
     assert_eq!(key_eventualities.len(), 2);
 
     let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
-    assert_eq!(outputs, test_outputs(key, &[1000]));
+    assert_eq!(outputs, standard_test_outputs(key, &[1000]));
 
     let branch_tx =
       TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
@@ -1266,7 +1296,12 @@ mod update {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[10000]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[10000]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
 
@@ -1291,7 +1326,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(key, LifetimeStage::Active)],
-        SchedulerUpdate::new(test_outputs(key, &[4487, 988, 4500]), vec![], vec![]),
+        SchedulerUpdate::new(standard_test_outputs(key, &[4487, 988, 4500]), vec![], vec![]),
       )
       .await
       .unwrap();
@@ -1301,7 +1336,7 @@ mod update {
     assert_eq!(key_eventualities.len(), 2);
 
     let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
-    assert_eq!(outputs, test_outputs(key, &[4500]));
+    assert_eq!(outputs, standard_test_outputs(key, &[4500]));
 
     let branch_1_tx =
       TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
@@ -1324,7 +1359,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(key, LifetimeStage::Active)],
-        SchedulerUpdate::new(test_outputs(key, &[587, 1488, 2387, 973]), vec![], vec![]),
+        SchedulerUpdate::new(standard_test_outputs(key, &[587, 1488, 2387, 973]), vec![], vec![]),
       )
       .await
       .unwrap();
@@ -1350,7 +1385,7 @@ mod update {
     assert!(tx.is_none());
 
     let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
-    assert_eq!(outputs, test_outputs(key, &[4500]));
+    assert_eq!(outputs, standard_test_outputs(key, &[4500]));
 
     for amount in [4487, 988, 587, 1488, 2387, 973] {
       let leaves = Db::<TestFeed>::take_pending_branch(
@@ -1370,7 +1405,12 @@ mod update {
     let key = Ed25519::generator();
 
     Scheduler::<TestFeed, TestPlanner>::activate_key(&mut txn, key);
-    Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &test_outputs(key, &[5000]));
+    Db::<TestFeed>::set_outputs(
+      &mut txn,
+      key,
+      ExternalCoin::Monero,
+      &standard_test_outputs(key, &[5000]),
+    );
 
     let scheduler = Scheduler::new(TestPlanner);
 
@@ -1400,7 +1440,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(key, LifetimeStage::Active)],
-        SchedulerUpdate::new(test_outputs(key, &[1970, 2987, 18]), vec![], vec![]),
+        SchedulerUpdate::new(standard_test_outputs(key, &[1970, 2987, 18]), vec![], vec![]),
       )
       .await
       .unwrap();
@@ -1410,7 +1450,7 @@ mod update {
     assert_eq!(key_eventualities.len(), 1);
 
     let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
-    assert_eq!(outputs, test_outputs(key, &[18, 1970]));
+    assert_eq!(outputs, standard_test_outputs(key, &[18, 1970]));
 
     let leaves_a_tx =
       TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
@@ -1452,7 +1492,7 @@ mod update {
       let scheduler = Scheduler::new(TestPlanner);
 
       let update_outputs =
-        vec![TestOutput { key: old_key, amount: 1000 }, TestOutput { key: new_key, amount: 600 }];
+        vec![standard_test_output(old_key, 1000), standard_test_output(new_key, 600)];
 
       let eventualities = scheduler
         .update(
@@ -1485,7 +1525,7 @@ mod update {
       assert_eq!(old_key_outputs, [], "{stage:?}");
 
       let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
-      assert_eq!(new_key_outputs, test_outputs(new_key, &[600]), "{stage:?}");
+      assert_eq!(new_key_outputs, standard_test_outputs(new_key, &[600]), "{stage:?}");
 
       let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
       assert_eq!(operating_costs, Amount(15), "{stage:?}");
@@ -1510,7 +1550,7 @@ mod update {
           &mut txn,
           &TestBlock,
           &[(old_key, stage), (new_key, LifetimeStage::Active)],
-          SchedulerUpdate::new(test_outputs(old_key, &[10]), vec![], vec![]),
+          SchedulerUpdate::new(standard_test_outputs(old_key, &[10]), vec![], vec![]),
         )
         .await
         .unwrap();
@@ -1556,7 +1596,7 @@ mod update {
           &mut txn,
           &TestBlock,
           &[(old_key, stage), (new_key, LifetimeStage::Active)],
-          SchedulerUpdate::new(test_outputs(old_key, &[5, 6, 7, 1000]), vec![], vec![]),
+          SchedulerUpdate::new(standard_test_outputs(old_key, &[5, 6, 7, 1000]), vec![], vec![]),
         )
         .await
         .unwrap();
@@ -1604,7 +1644,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(key, LifetimeStage::Active)],
-        SchedulerUpdate::new(test_outputs(key, &[100, 200, 300, 400]), vec![], vec![]),
+        SchedulerUpdate::new(standard_test_outputs(key, &[100, 200, 300, 400]), vec![], vec![]),
       )
       .await
       .unwrap();
@@ -1621,7 +1661,7 @@ mod update {
     assert!(tx.is_none());
 
     let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
-    assert_eq!(outputs, test_outputs(key, &[400]));
+    assert_eq!(outputs, standard_test_outputs(key, &[400]));
 
     let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
     assert_eq!(operating_costs, Amount(15));
@@ -1641,22 +1681,22 @@ mod update {
       &mut txn,
       old_key,
       ExternalCoin::Monero,
-      &test_outputs(old_key, &[100]),
+      &standard_test_outputs(old_key, &[100]),
     );
 
     Db::<TestFeed>::set_outputs(
       &mut txn,
       new_key,
       ExternalCoin::Monero,
-      &test_outputs(new_key, &[500]),
+      &standard_test_outputs(new_key, &[500]),
     );
 
     let scheduler = Scheduler::new(TestPlanner);
 
     let update_outputs = vec![
-      TestOutput { key: old_key, amount: 200 },
-      TestOutput { key: new_key, amount: 600 },
-      TestOutput { key: old_key, amount: 300 },
+      standard_test_output(old_key, 200),
+      standard_test_output(new_key, 600),
+      standard_test_output(old_key, 300),
     ];
 
     let eventualities = scheduler
@@ -1681,9 +1721,9 @@ mod update {
     assert!(new_key_tx.is_none());
 
     let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
-    assert_eq!(old_key_outputs, test_outputs(old_key, &[100, 200, 300]));
+    assert_eq!(old_key_outputs, standard_test_outputs(old_key, &[100, 200, 300]));
     let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
-    assert_eq!(new_key_outputs, test_outputs(new_key, &[500, 600]));
+    assert_eq!(new_key_outputs, standard_test_outputs(new_key, &[500, 600]));
 
     let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
     assert_eq!(operating_costs, Amount(0));
@@ -1706,7 +1746,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(old_key, LifetimeStage::Forwarding), (new_key, LifetimeStage::Active)],
-        SchedulerUpdate::new(vec![], test_outputs(old_key, &[25]), vec![]),
+        SchedulerUpdate::new(vec![], standard_test_outputs(old_key, &[25]), vec![]),
       )
       .await
       .unwrap();
@@ -1752,7 +1792,7 @@ mod update {
         &mut txn,
         &TestBlock,
         &[(old_key, LifetimeStage::Forwarding), (new_key, LifetimeStage::Active)],
-        SchedulerUpdate::new(vec![], test_outputs(old_key, &[24]), vec![]),
+        SchedulerUpdate::new(vec![], standard_test_outputs(old_key, &[24]), vec![]),
       )
       .await
       .unwrap();
@@ -1795,7 +1835,7 @@ mod update {
         SchedulerUpdate::new(
           vec![],
           vec![],
-          vec![Return::new(TestAddress(0), TestOutput { key, amount: 25 })],
+          vec![Return::new(TestAddress(0), standard_test_output(key, 25))],
         ),
       )
       .await
@@ -1837,7 +1877,7 @@ mod update {
         SchedulerUpdate::new(
           vec![],
           vec![],
-          vec![Return::new(TestAddress(0), TestOutput { key, amount: 24 })],
+          vec![Return::new(TestAddress(0), standard_test_output(key, 24))],
         ),
       )
       .await
