@@ -605,14 +605,26 @@ impl<S: ScannerFeed, P: TransactionPlanner<S, EffectedReceivedOutputs<S>>> Sched
 
 #[cfg(test)]
 mod tests {
+  extern crate alloc;
+
   use super::*;
+  use alloc::sync::Arc;
+  use std::sync::Mutex;
   use ciphersuite::WrappedGroup as _;
   use dalek_ff_group::{Ed25519, EdwardsPoint};
   use scheduler_test_primitives::*;
   use serai_db::{Db as _, MemDb};
   use utxo_scheduler_primitives::TransactionPlanner;
 
-  struct ChainingTestPlanner;
+  #[derive(Default)]
+  struct ChainingTestPlanner {
+    /// This holds the outputs predicted by the planner, shared with the tests since the scheduler
+    /// owns the planner.
+    ///
+    /// Since we usually have to look for an output using the `find_output_by_amount()` helper,
+    /// we need to ensure this list does not hold duplicate amount outputs by asserting its content.
+    predicted_outputs: Arc<Mutex<Vec<TestOutput>>>,
+  }
 
   impl TransactionPlanner<TestFeed, EffectedReceivedOutputs<TestFeed>> for ChainingTestPlanner {
     type EphemeralError = ();
@@ -682,10 +694,12 @@ mod tests {
           let inputs_sum: u64 = inputs.iter().map(|input| input.amount).sum();
           let payments_sum: u64 = payments.iter().map(|payment| payment.balance().amount.0).sum();
           let fee_amount =
-            self.calculate_fee(reference_block, inputs, payments.clone(), change).await?.0;
+            self.calculate_fee(reference_block, inputs.clone(), payments.clone(), change).await?.0;
           let change_amount = inputs_sum - payments_sum - fee_amount;
           predicted_outputs.push(chaining_test_output(OutputType::Change, key, change_amount));
         }
+
+        self.predicted_outputs.lock().unwrap().extend(predicted_outputs.clone());
 
         Ok(PlannedTransaction {
           signable: TestSignableTransaction {
@@ -706,6 +720,29 @@ mod tests {
     outputs.iter().map(|o| (o.kind, o.key, o.amount)).collect()
   }
 
+  /// Finds an output by amount in the predicted outputs list.
+  /// Panics unless exactly one matches.
+  fn find_output_by_amount(
+    predicted_outputs: &Arc<Mutex<Vec<TestOutput>>>,
+    amount: u64,
+  ) -> TestOutput {
+    let filtered: Vec<TestOutput> = predicted_outputs
+      .lock()
+      .unwrap()
+      .iter()
+      .filter(|output| output.amount == amount)
+      .cloned()
+      .collect();
+    let filtered_len = filtered.len();
+
+    assert_eq!(
+      filtered_len, 1,
+      "expected exactly one predicted output with amount {amount}, found {filtered_len}"
+    );
+
+    filtered.into_iter().next().unwrap()
+  }
+
   mod fulfill {
     use super::*;
 
@@ -719,7 +756,7 @@ mod tests {
       let initial_outputs = chaining_test_outputs(OutputType::External, key, &[1000]);
       Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &initial_outputs);
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(&mut txn, &TestBlock, &[(key, LifetimeStage::Active)], payments(1))
         .await
@@ -762,7 +799,7 @@ mod tests {
         &chaining_test_outputs(OutputType::External, key, &[105]),
       );
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(&mut txn, &TestBlock, &[(key, LifetimeStage::Active)], vec![payment(0, 100)])
         .await
@@ -801,7 +838,7 @@ mod tests {
       let initial_outputs = chaining_test_outputs(OutputType::External, key, &[2000]);
       Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &initial_outputs);
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(&mut txn, &TestBlock, &[(key, LifetimeStage::Active)], payments(4))
         .await
@@ -852,7 +889,7 @@ mod tests {
       let initial_outputs = chaining_test_outputs(OutputType::External, key, &[2000]);
       Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &initial_outputs);
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(
           &mut txn,
@@ -903,7 +940,7 @@ mod tests {
       let initial_outputs = chaining_test_outputs(OutputType::External, key, &[300, 300, 300, 100]);
       Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &initial_outputs);
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(&mut txn, &TestBlock, &[(key, LifetimeStage::Active)], vec![payment(0, 500)])
         .await
@@ -953,7 +990,7 @@ mod tests {
         &[chaining_test_output(OutputType::External, key, 250)],
       );
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       scheduler
         .fulfill(
           &mut txn,
@@ -991,7 +1028,7 @@ mod tests {
         &new_key_initial_outputs,
       );
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(
           &mut txn,
@@ -1081,7 +1118,7 @@ mod tests {
         &chaining_test_outputs(OutputType::External, old_key, &[250]),
       );
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(
           &mut txn,
@@ -1150,7 +1187,7 @@ mod tests {
         &old_key_initial_outputs,
       );
 
-      let scheduler = Scheduler::new(ChainingTestPlanner);
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
       let eventualities = scheduler
         .fulfill(
           &mut txn,
@@ -1215,7 +1252,7 @@ mod tests {
           &chaining_test_outputs(OutputType::External, new_key, &[1000]),
         );
 
-        let scheduler = Scheduler::new(ChainingTestPlanner);
+        let scheduler = Scheduler::new(ChainingTestPlanner::default());
         let eventualities = scheduler
           .fulfill(
             &mut txn,
@@ -1227,7 +1264,7 @@ mod tests {
           .unwrap();
         assert_eq!(eventualities.len(), 1, "{stage:?}");
 
-        let new_key_eventualities = &eventualities
+        let new_key_eventualities = eventualities
           .get(new_key.to_bytes().as_ref())
           .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
         assert_eq!(new_key_eventualities.len(), 1, "{stage:?}");
@@ -1286,7 +1323,7 @@ mod tests {
           &old_key_initial_outputs,
         );
 
-        let scheduler = Scheduler::new(ChainingTestPlanner);
+        let scheduler = Scheduler::new(ChainingTestPlanner::default());
         let eventualities = scheduler
           .fulfill(
             &mut txn,
@@ -1298,7 +1335,7 @@ mod tests {
           .unwrap();
         assert_eq!(eventualities.len(), 1, "{stage:?}");
 
-        let new_key_eventualities = &eventualities
+        let new_key_eventualities = eventualities
           .get(new_key.to_bytes().as_ref())
           .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
         assert_eq!(new_key_eventualities.len(), 0, "{stage:?}");
@@ -1314,7 +1351,7 @@ mod tests {
           .unwrap();
         assert_eq!(eventualities.len(), 1, "{stage:?}");
 
-        let new_key_eventualities = &eventualities
+        let new_key_eventualities = eventualities
           .get(new_key.to_bytes().as_ref())
           .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
         assert_eq!(new_key_eventualities.len(), 0, "{stage:?}");
@@ -1350,6 +1387,849 @@ mod tests {
         let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
         assert_eq!(operating_costs, Amount(0), "{stage:?}");
       }
+    }
+  }
+
+  mod update {
+    use scanner::Return;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn change_output_not_stored_twice_after_confirmed() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let key = Ed25519::generator();
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, key);
+      let initial_outputs = chaining_test_outputs(OutputType::External, key, &[1000]);
+      Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &initial_outputs);
+
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
+      let eventualities = scheduler
+        .fulfill(&mut txn, &TestBlock, &[(key, LifetimeStage::Active)], vec![payment(0, 100)])
+        .await
+        .unwrap();
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 1);
+
+      let outputs_after_fulfill = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(without_id(&outputs_after_fulfill), [(OutputType::Change, key, 900)]);
+
+      let tx_to_sign =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(tx_to_sign.payments, [(TestAddress(0), 80)]);
+      assert!(tx_to_sign.change);
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          SchedulerUpdate::new(outputs_after_fulfill.clone(), vec![], vec![]),
+        )
+        .await
+        .unwrap();
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 0);
+
+      let outputs_after_update = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(outputs_after_update, outputs_after_fulfill);
+
+      let queued_payments =
+        Db::<TestFeed>::queued_payments(&txn, key, ExternalCoin::Monero).unwrap();
+      assert!(queued_payments.is_empty());
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn spent_branch_outputs_not_stored_after_confirmed() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let key = Ed25519::generator();
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, key);
+      let initial_outputs = chaining_test_outputs(OutputType::External, key, &[2000]);
+      Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &initial_outputs);
+
+      let predicted_outputs = Arc::new(Mutex::new(vec![]));
+      let scheduler =
+        Scheduler::new(ChainingTestPlanner { predicted_outputs: predicted_outputs.clone() });
+      let eventualities = scheduler
+        .fulfill(&mut txn, &TestBlock, &[(key, LifetimeStage::Active)], payments(4))
+        .await
+        .unwrap();
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 3);
+
+      assert_eq!(
+        without_id(&predicted_outputs.lock().unwrap()),
+        vec![
+          (OutputType::Branch, key, 587),
+          (OutputType::Branch, key, 388),
+          (OutputType::Change, key, 1000),
+        ],
+      );
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(outputs, vec![find_output_by_amount(&predicted_outputs, 1000)]);
+
+      let tx_to_sign =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(
+        tx_to_sign.payments,
+        vec![(TestAddress(u32::MAX), 587), (TestAddress(u32::MAX), 388)]
+      );
+      assert!(tx_to_sign.change);
+
+      let tx_to_sign =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(
+        tx_to_sign.payments,
+        vec![(TestAddress(2), 287), (TestAddress(1), 188), (TestAddress(0), 87)]
+      );
+      assert!(!tx_to_sign.change);
+
+      let tx_to_sign =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(tx_to_sign.payments, vec![(TestAddress(3), 373)]);
+      assert!(!tx_to_sign.change);
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          SchedulerUpdate::new(
+            vec![
+              find_output_by_amount(&predicted_outputs, 587),
+              find_output_by_amount(&predicted_outputs, 388),
+            ],
+            vec![],
+            vec![],
+          ),
+        )
+        .await
+        .unwrap();
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 0);
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(outputs, vec![find_output_by_amount(&predicted_outputs, 1000)]);
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let queued_payments =
+        Db::<TestFeed>::queued_payments(&txn, key, ExternalCoin::Monero).unwrap();
+      assert!(queued_payments.is_empty());
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn dropped_branch_output_stored_after_confirmed() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let key = Ed25519::generator();
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, key);
+      let initial_outputs = chaining_test_outputs(OutputType::External, key, &[2000]);
+      Db::<TestFeed>::set_outputs(&mut txn, key, ExternalCoin::Monero, &initial_outputs);
+
+      let predicted_outputs = Arc::new(Mutex::new(vec![]));
+      let scheduler =
+        Scheduler::new(ChainingTestPlanner { predicted_outputs: predicted_outputs.clone() });
+      let eventualities = scheduler
+        .fulfill(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          vec![payment(0, 100), payment(1, 200), payment(2, 300), payment(3, 30)],
+        )
+        .await
+        .unwrap();
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 2);
+
+      assert_eq!(
+        without_id(&predicted_outputs.lock().unwrap()),
+        vec![
+          (OutputType::Branch, key, 587),
+          (OutputType::Branch, key, 18),
+          (OutputType::Change, key, 1370),
+        ],
+      );
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(outputs, vec![find_output_by_amount(&predicted_outputs, 1370)]);
+
+      let tx_to_sign =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(
+        tx_to_sign.payments,
+        vec![(TestAddress(u32::MAX), 587), (TestAddress(u32::MAX), 18)]
+      );
+      assert!(tx_to_sign.change);
+
+      let tx_to_sign =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(
+        tx_to_sign.payments,
+        vec![(TestAddress(2), 287), (TestAddress(1), 188), (TestAddress(0), 87)]
+      );
+      assert!(!tx_to_sign.change);
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          SchedulerUpdate::new(vec![find_output_by_amount(&predicted_outputs, 18)], vec![], vec![]),
+        )
+        .await
+        .unwrap();
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 0);
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(
+        outputs,
+        vec![
+          find_output_by_amount(&predicted_outputs, 1370),
+          find_output_by_amount(&predicted_outputs, 18)
+        ]
+      );
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let queued_payments =
+        Db::<TestFeed>::queued_payments(&txn, key, ExternalCoin::Monero).unwrap();
+      assert!(queued_payments.is_empty());
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn deposit_stores_output() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let key = Ed25519::generator();
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, key);
+
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
+
+      let update_outputs = chaining_test_outputs(OutputType::External, key, &[1000]);
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          SchedulerUpdate::new(update_outputs.clone(), vec![], vec![]),
+        )
+        .await
+        .unwrap();
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 0);
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(outputs, update_outputs);
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let queued_payments =
+        Db::<TestFeed>::queued_payments(&txn, key, ExternalCoin::Monero).unwrap();
+      assert!(queued_payments.is_empty());
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn new_key_queued_payments_paid_when_forwarded_outputs_arrive() {
+      for stage in [LifetimeStage::Forwarding, LifetimeStage::Finishing] {
+        let mut db = MemDb::new();
+        let mut txn = db.txn();
+        let old_key = Ed25519::generator();
+        let new_key = Ed25519::generator() + Ed25519::generator();
+
+        Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, old_key);
+        Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, new_key);
+
+        Db::<TestFeed>::set_queued_payments(
+          &mut txn,
+          new_key,
+          ExternalCoin::Monero,
+          &[payment(0, 500)],
+        );
+
+        let scheduler = Scheduler::new(ChainingTestPlanner::default());
+        let eventualities = scheduler
+          .update(
+            &mut txn,
+            &TestBlock,
+            &[(old_key, stage), (new_key, LifetimeStage::Active)],
+            SchedulerUpdate::new(
+              chaining_test_outputs(OutputType::Forwarded, new_key, &[1000]),
+              vec![],
+              vec![],
+            ),
+          )
+          .await
+          .unwrap();
+        assert_eq!(eventualities.len(), 2, "{stage:?}");
+
+        let old_key_eventualities = eventualities
+          .get(old_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(old_key_eventualities.len(), 0, "{stage:?}");
+
+        let new_key_eventualities = eventualities
+          .get(new_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(new_key_eventualities.len(), 1, "{stage:?}");
+
+        let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(old_key_outputs, [], "{stage:?}");
+        let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(without_id(&new_key_outputs), [(OutputType::Change, new_key, 500)], "{stage:?}");
+
+        let old_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert!(old_key_queued_payments.is_empty(), "{stage:?}");
+
+        let new_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert!(new_key_queued_payments.is_empty(), "{stage:?}");
+
+        let old_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key);
+        assert!(old_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let new_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key).unwrap();
+        assert_eq!(new_key_tx_to_sign.payments, [(TestAddress(0), 480)], "{stage:?}");
+        assert!(new_key_tx_to_sign.change, "{stage:?}");
+
+        let new_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key);
+        assert!(new_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+        assert_eq!(operating_costs, Amount(0), "{stage:?}");
+      }
+    }
+
+    #[tokio::test]
+    async fn late_retiring_key_output_moves_to_new_key() {
+      for stage in [LifetimeStage::Forwarding, LifetimeStage::Finishing] {
+        let mut db = MemDb::new();
+        let mut txn = db.txn();
+        let old_key = Ed25519::generator();
+        let new_key = Ed25519::generator() + Ed25519::generator();
+
+        Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, old_key);
+        Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, new_key);
+
+        let initial_old_key_update = chaining_test_outputs(OutputType::Change, old_key, &[1000]);
+        let initial_new_key_update = chaining_test_outputs(OutputType::Change, new_key, &[500]);
+
+        let scheduler = Scheduler::new(ChainingTestPlanner::default());
+        let eventualities = scheduler
+          .update(
+            &mut txn,
+            &TestBlock,
+            &[(old_key, stage), (new_key, LifetimeStage::Active)],
+            SchedulerUpdate::new(
+              [initial_old_key_update.clone(), initial_new_key_update.clone()].concat(),
+              vec![],
+              vec![],
+            ),
+          )
+          .await
+          .unwrap();
+        assert_eq!(eventualities.len(), 2, "{stage:?}");
+
+        let old_key_eventualities = eventualities
+          .get(old_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(old_key_eventualities.len(), 1, "{stage:?}");
+
+        let new_key_eventualities = eventualities
+          .get(new_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(new_key_eventualities.len(), 0, "{stage:?}");
+
+        let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(old_key_outputs, [], "{stage:?}");
+        let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(new_key_outputs, initial_new_key_update, "{stage:?}");
+
+        let old_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert!(old_key_queued_payments.is_empty(), "{stage:?}");
+
+        let new_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert!(new_key_queued_payments.is_empty(), "{stage:?}");
+
+        let old_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key).unwrap();
+        assert_eq!(old_key_tx_to_sign.payments, [], "{stage:?}");
+        assert!(old_key_tx_to_sign.change, "{stage:?}");
+
+        let old_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key);
+        assert!(old_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let new_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key);
+        assert!(new_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+        assert_eq!(operating_costs, Amount(15), "{stage:?}");
+
+        let update_outputs = chaining_test_outputs(OutputType::Change, new_key, &[985]);
+
+        let eventualities = scheduler
+          .update(
+            &mut txn,
+            &TestBlock,
+            &[(old_key, stage), (new_key, LifetimeStage::Active)],
+            SchedulerUpdate::new(update_outputs.clone(), vec![], vec![]),
+          )
+          .await
+          .unwrap();
+        assert_eq!(eventualities.len(), 2, "{stage:?}");
+
+        let old_key_eventualities = eventualities
+          .get(old_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(old_key_eventualities.len(), 0, "{stage:?}");
+
+        let new_key_eventualities = eventualities
+          .get(new_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(new_key_eventualities.len(), 0, "{stage:?}");
+
+        let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(old_key_outputs, [], "{stage:?}");
+        let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(
+          new_key_outputs,
+          [initial_new_key_update.clone(), update_outputs].concat(),
+          "{stage:?}"
+        );
+
+        let old_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert!(old_key_queued_payments.is_empty(), "{stage:?}");
+
+        let new_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert!(new_key_queued_payments.is_empty(), "{stage:?}");
+
+        let old_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key);
+        assert!(old_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let new_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key);
+        assert!(new_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+        assert_eq!(operating_costs, Amount(15), "{stage:?}");
+      }
+    }
+
+    #[tokio::test]
+    async fn late_retiring_key_output_too_small_to_move_to_new_key() {
+      for stage in [LifetimeStage::Forwarding, LifetimeStage::Finishing] {
+        let mut db = MemDb::new();
+        let mut txn = db.txn();
+        let old_key = Ed25519::generator();
+        let new_key = Ed25519::generator() + Ed25519::generator();
+
+        Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, old_key);
+        Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, new_key);
+
+        let initial_new_key_outputs = chaining_test_outputs(OutputType::External, new_key, &[500]);
+
+        Db::<TestFeed>::set_outputs(
+          &mut txn,
+          new_key,
+          ExternalCoin::Monero,
+          &initial_new_key_outputs,
+        );
+
+        let scheduler = Scheduler::new(ChainingTestPlanner::default());
+        let eventualities = scheduler
+          .update(
+            &mut txn,
+            &TestBlock,
+            &[(old_key, stage), (new_key, LifetimeStage::Active)],
+            SchedulerUpdate::new(
+              chaining_test_outputs(OutputType::Change, old_key, &[10]),
+              vec![],
+              vec![],
+            ),
+          )
+          .await
+          .unwrap();
+        assert_eq!(eventualities.len(), 2, "{stage:?}");
+
+        let old_key_eventualities = eventualities
+          .get(old_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(old_key_eventualities.len(), 0, "{stage:?}");
+
+        let new_key_eventualities = eventualities
+          .get(new_key.to_bytes().as_ref())
+          .unwrap_or_else(|| panic!("no entry found for key: {stage:?}"));
+        assert_eq!(new_key_eventualities.len(), 0, "{stage:?}");
+
+        let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(old_key_outputs, [], "{stage:?}");
+        let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert_eq!(new_key_outputs, initial_new_key_outputs, "{stage:?}");
+
+        let old_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, old_key, ExternalCoin::Monero).unwrap();
+        assert!(old_key_queued_payments.is_empty(), "{stage:?}");
+
+        let new_key_queued_payments =
+          Db::<TestFeed>::queued_payments(&txn, new_key, ExternalCoin::Monero).unwrap();
+        assert!(new_key_queued_payments.is_empty(), "{stage:?}");
+
+        let old_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key);
+        assert!(old_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let new_key_tx_to_sign =
+          TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key);
+        assert!(new_key_tx_to_sign.is_none(), "{stage:?}");
+
+        let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+        assert_eq!(operating_costs, Amount(10), "{stage:?}");
+      }
+    }
+
+    #[tokio::test]
+    async fn outputs_over_max_inputs_get_aggregated() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let key = Ed25519::generator();
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, key);
+
+      let predicted_outputs = Arc::new(Mutex::new(vec![]));
+      let scheduler =
+        Scheduler::new(ChainingTestPlanner { predicted_outputs: predicted_outputs.clone() });
+      let update_outputs = chaining_test_outputs(OutputType::External, key, &[100, 200, 300, 400]);
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          SchedulerUpdate::new(update_outputs.clone(), vec![], vec![]),
+        )
+        .await
+        .unwrap();
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 1);
+
+      assert_eq!(without_id(&predicted_outputs.lock().unwrap()), [(OutputType::Change, key, 585)]);
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(
+        outputs,
+        [update_outputs[3].clone(), find_output_by_amount(&predicted_outputs, 585)]
+      );
+
+      let tx_to_sign =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(tx_to_sign.payments, []);
+      assert!(tx_to_sign.change);
+
+      let tx_to_sign = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx_to_sign.is_none());
+
+      let queued_payments =
+        Db::<TestFeed>::queued_payments(&txn, key, ExternalCoin::Monero).unwrap();
+      assert!(queued_payments.is_empty());
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(15));
+    }
+
+    #[tokio::test]
+    async fn outputs_for_multiple_keys_accumulate_separately() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let old_key = Ed25519::generator();
+      let new_key = old_key + old_key;
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, old_key);
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, new_key);
+
+      let initial_old_key_outputs = chaining_test_outputs(OutputType::External, old_key, &[100]);
+
+      Db::<TestFeed>::set_outputs(
+        &mut txn,
+        old_key,
+        ExternalCoin::Monero,
+        &initial_old_key_outputs,
+      );
+
+      let initial_new_key_outputs = chaining_test_outputs(OutputType::External, new_key, &[500]);
+
+      Db::<TestFeed>::set_outputs(
+        &mut txn,
+        new_key,
+        ExternalCoin::Monero,
+        &initial_new_key_outputs,
+      );
+
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
+
+      let update_outputs = vec![
+        chaining_test_output(OutputType::External, old_key, 200),
+        chaining_test_output(OutputType::External, new_key, 600),
+        chaining_test_output(OutputType::External, old_key, 300),
+      ];
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(old_key, LifetimeStage::UsingNewForChange), (new_key, LifetimeStage::Active)],
+          SchedulerUpdate::new(update_outputs.clone(), vec![], vec![]),
+        )
+        .await
+        .unwrap();
+
+      assert_eq!(eventualities.len(), 2);
+      let old_key_eventualities = &eventualities[old_key.to_bytes().as_ref()];
+      assert_eq!(old_key_eventualities.len(), 0);
+      let new_key_eventualities = &eventualities[new_key.to_bytes().as_ref()];
+      assert_eq!(new_key_eventualities.len(), 0);
+
+      let old_key_tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key);
+      assert!(old_key_tx.is_none());
+      let new_key_tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key);
+      assert!(new_key_tx.is_none());
+
+      let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
+      assert_eq!(
+        old_key_outputs,
+        [initial_old_key_outputs[0].clone(), update_outputs[0].clone(), update_outputs[2].clone()]
+      );
+      let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
+      assert_eq!(new_key_outputs, [initial_new_key_outputs[0].clone(), update_outputs[1].clone()]);
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn forward_pays_new_key() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let old_key = Ed25519::generator();
+      let new_key = old_key + old_key;
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, old_key);
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, new_key);
+
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(old_key, LifetimeStage::Forwarding), (new_key, LifetimeStage::Active)],
+          SchedulerUpdate::new(
+            vec![],
+            chaining_test_outputs(OutputType::External, old_key, &[25]),
+            vec![],
+          ),
+        )
+        .await
+        .unwrap();
+
+      assert_eq!(eventualities.len(), 2);
+      let old_key_eventualities = &eventualities[old_key.to_bytes().as_ref()];
+      assert_eq!(old_key_eventualities.len(), 1);
+      let new_key_eventualities = &eventualities[new_key.to_bytes().as_ref()];
+      assert_eq!(new_key_eventualities.len(), 0);
+
+      let old_key_tx =
+        TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key).unwrap();
+      assert_eq!(old_key_tx.payments, [(ChainingTestPlanner::forwarding_address(new_key), 10)]);
+      assert!(!old_key_tx.change);
+      let old_key_tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key);
+      assert!(old_key_tx.is_none());
+      let new_key_tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key);
+      assert!(new_key_tx.is_none());
+
+      let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
+      assert_eq!(old_key_outputs, []);
+      let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
+      assert_eq!(new_key_outputs, []);
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn forward_too_small_is_dropped() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let old_key = Ed25519::generator();
+      let new_key = old_key + old_key;
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, old_key);
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, new_key);
+
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(old_key, LifetimeStage::Forwarding), (new_key, LifetimeStage::Active)],
+          SchedulerUpdate::new(
+            vec![],
+            chaining_test_outputs(OutputType::External, old_key, &[24]),
+            vec![],
+          ),
+        )
+        .await
+        .unwrap();
+
+      assert_eq!(eventualities.len(), 2);
+      let old_key_eventualities = &eventualities[old_key.to_bytes().as_ref()];
+      assert_eq!(old_key_eventualities.len(), 0);
+      let new_key_eventualities = &eventualities[new_key.to_bytes().as_ref()];
+      assert_eq!(new_key_eventualities.len(), 0);
+
+      let old_key_tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &old_key);
+      assert!(old_key_tx.is_none());
+      let new_key_tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &new_key);
+      assert!(new_key_tx.is_none());
+
+      let old_key_outputs = Db::<TestFeed>::outputs(&txn, old_key, ExternalCoin::Monero).unwrap();
+      assert_eq!(old_key_outputs, []);
+      let new_key_outputs = Db::<TestFeed>::outputs(&txn, new_key, ExternalCoin::Monero).unwrap();
+      assert_eq!(new_key_outputs, []);
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn return_is_paid_back_to_sender() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let key = Ed25519::generator();
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, key);
+
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          SchedulerUpdate::new(
+            vec![],
+            vec![],
+            vec![Return::new(TestAddress(0), chaining_test_output(OutputType::External, key, 25))],
+          ),
+        )
+        .await
+        .unwrap();
+
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 1);
+
+      let tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key).unwrap();
+      assert_eq!(tx.payments, [(TestAddress(0), 10)]);
+      assert!(!tx.change);
+
+      let tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx.is_none());
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(outputs, []);
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
+    }
+
+    #[tokio::test]
+    async fn return_too_small_to_pay_fee_is_dropped() {
+      let mut db = MemDb::new();
+      let mut txn = db.txn();
+      let key = Ed25519::generator();
+
+      Scheduler::<TestFeed, ChainingTestPlanner>::activate_key(&mut txn, key);
+
+      let scheduler = Scheduler::new(ChainingTestPlanner::default());
+
+      let eventualities = scheduler
+        .update(
+          &mut txn,
+          &TestBlock,
+          &[(key, LifetimeStage::Active)],
+          SchedulerUpdate::new(
+            vec![],
+            vec![],
+            vec![Return::new(TestAddress(0), chaining_test_output(OutputType::External, key, 24))],
+          ),
+        )
+        .await
+        .unwrap();
+
+      assert_eq!(eventualities.len(), 1);
+      let key_eventualities = &eventualities[key.to_bytes().as_ref()];
+      assert_eq!(key_eventualities.len(), 0);
+
+      let tx = TransactionsToSign::<TestSignableTransaction>::try_recv(&mut txn, &key);
+      assert!(tx.is_none());
+
+      let outputs = Db::<TestFeed>::outputs(&txn, key, ExternalCoin::Monero).unwrap();
+      assert_eq!(outputs, []);
+
+      let operating_costs = Db::<TestFeed>::operating_costs(&txn, ExternalCoin::Monero);
+      assert_eq!(operating_costs, Amount(0));
     }
   }
 }
